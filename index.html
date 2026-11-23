@@ -510,6 +510,7 @@ Object.assign(EX,{
   fig:{f:[[[40,58],[64,58]],[[44,58],[44,92]],[[60,58],[60,92]],[[10,94],[104,94]]],a:{h:[64,22],l:[[[64,34],[64,58]],[[64,34],[66,46],[62,58]],[[64,58],[82,62],[96,92]]],d:[]},b:{h:[68,38],l:[[[68,50],[68,74]],[[68,50],[58,52],[62,58]],[[68,74],[84,72],[96,92]]],d:[]}}},
  arm_curl_machine:{name:"Biceps curl machine",mus:"Biceps",tip:"Set the seat so your upper arms rest flat on the pad with your elbows lined up with the machine's pivot. Curl the handles up toward your shoulders, squeeze, then lower slowly until your arms are almost straight.",start:15,inc:5,grp:"biceps",p:["biceps"],s:[],fig:EX.incline_curl.fig}
 });
+EX.smith_incline_press={name:"Incline Smith machine press",mus:"Upper chest, front shoulders, triceps",tip:"Set an incline bench under the Smith bar so the bar lowers to your upper chest. Unhook the bar, lower it slowly to just above your upper chest with your elbows slightly tucked, then press back up. Set the safety stops just above your chest. Log the plates you load in total, not counting the bar.",start:10,inc:2.5,grp:"chest",p:["chest","delts"],s:["triceps"],fig:EX.incline_press.fig};
 EX.machine_row.name="Seated row machine";
 EX.machine_row.tip="Sit with your chest against the pad. Pull the handles back until your elbows pass your sides, squeeze your shoulder blades, then reach forward again. The wide, horizontal handles with your elbows out work your upper back more. The narrow handles with your elbows tucked work your lats more.";
 EX.back_extension.name="45° back extension";
@@ -552,6 +553,7 @@ function doAdd(id){
   const hadOpen=!!firstOpen(0);
   baseOf(S).push(slotFor(id)); touched=true;
   if(!hadOpen) cur={e:dayOf(S).ex.length-1,s:0};
+  askNext=false;
   initVals(); if(S.start) save(S); render(); $("#sheetVeil").hidden=true;
 }
 function removeExtra(){ // take the current exercise out of today's workout
@@ -560,7 +562,7 @@ function removeExtra(){ // take the current exercise out of today's workout
   touched=true; cur=firstOpen(0)||{e:0,s:0}; initVals(); if(S.start) save(S); render(); $("#sheetVeil").hidden=true;
 }
 function reopen(){
-  S=doneView; S.end=null; doneView=null; touched=true; save(S);
+  S=doneView; S.reopened=S.end; S.end=null; doneView=null; askNext=true; touched=true; save(S);
   cur=firstOpen(0)||{e:0,s:0}; initVals(); render(); addCtx={mode:"today"}; addSheet();
 }
 /* ---------- the program (editor comes later; this is the current draft) ---------- */
@@ -571,7 +573,7 @@ const sa=(id,sets,lo,hi,note)=>({id,sets,lo,hi,rest:50,ss:true,...(note?{note}:{
 const DEFAULT_PROGRAM=[
  {name:"Upper",ex:[sa("chest_press",3,6,10),sb("machine_row",3,8,12,"Wide handles, elbows out, squeeze your shoulder blades"),sa("lat_pulldown",3,8,12),sb("machine_lateral",3,12,15),sa("pec_deck",2,10,15),sb("reverse_cable_fly",2,12,15,"Pulleys set high"),sa("cable_curl",2,10,15),sb("pushdown",2,10,15)]},
  {name:"Lower",ex:[sb("leg_press",3,8,12,"Feet mid-high, controlled depth",120),sa("db_rdl",3,8,10),sb("pallof_press",3,10,10,"10 reps each side"),sa("leg_ext",3,10,15,"Lower slowly, about 3 seconds"),sb("lying_leg_curl",3,10,15),sa("hip_thrust_machine",3,8,12),sb("calf_raise",3,10,15),sa("step_down",2,8,8,"8 each leg, slow, from a low box"),sb("side_plank",2,30,30,"30 seconds each side")]},
- {name:"Full body",ex:[sa("incline_machine_press",3,8,12),sb("hack_squat",3,8,12),sa("tbar_row",3,8,12),sb("lying_leg_curl",2,10,15),sa("machine_lateral",3,12,15),sb("face_pull",2,12,15,"Rope, pull to your forehead, elbows high"),sa("hammer_curl",2,10,12),sb("overhead_ext",2,10,12),sb("back_extension",2,10,15,"Slow, no swinging")]}
+ {name:"Full body",ex:[sa("smith_incline_press",3,8,12),sb("hack_squat",3,8,12),sa("tbar_row",3,8,12),sb("lying_leg_curl",2,10,15),sa("machine_lateral",3,12,15),sb("face_pull",2,12,15,"Rope, pull to your forehead, elbows high"),sa("hammer_curl",2,10,12),sb("overhead_ext",2,10,12),sb("back_extension",2,10,15,"Slow, no swinging")]}
 ];
 const clone=o=>JSON.parse(JSON.stringify(o));
 const LSP="liftbuddy.program.v1";
@@ -586,7 +588,7 @@ try{const sp=JSON.parse(localStorage.getItem(LSP)||"null");
 const $=s=>document.querySelector(s);
 const LS="liftbuddy.sessions.v1";
 let sessions=[]; try{sessions=JSON.parse(localStorage.getItem(LS)||"[]")||[]}catch(e){}
-let hold=null, editMode=false, S=null, doneView=null, cur={e:0,s:0}, vals={w:0,r:0}, editing=false, touched=false;
+let askNext=false, hold=null, editMode=false, S=null, doneView=null, cur={e:0,s:0}, vals={w:0,r:0}, editing=false, touched=false;
 let rest=null, lastPR=null, popKey=null, db=null, syncState="phone";
 const progDay=s=>PROGRAM[s.day]||PROGRAM[0];
 function baseOf(s){ // one flat list per workout; older workouts kept swaps and add-ons separately, fold them in
@@ -635,12 +637,14 @@ const e1=(v,x)=>x.timed||!v.w?v.r:v.w*(1+v.r/30);
 function newSession(day){day=Math.min(day,PROGRAM.length-1);return {id:null,day,pname:PROGRAM[day].name,plan:clone(PROGRAM[day].ex),start:null,end:null,log:{},prs:0,updatedAt:0}}
 function boot(force){
   doneView=null; editMode=false;
+  sessions.forEach(s=>{if(s.start&&!s.end&&Date.now()-s.start>=12*36e5){s.end=Math.max(s.reopened||0,lastSetT(s)||0)||s.start+45*6e4; delete s.reopened; save(s)}});
   const open=sessions.filter(s=>!s.end&&Date.now()-s.start<12*36e5).sort((a,b)=>b.start-a.start)[0];
   const fin=sessions.filter(s=>s.end).sort((a,b)=>b.end-a.end)[0];
   if(open) S=open;
   else if(fin&&!force&&new Date(fin.end).toDateString()===new Date().toDateString()){S=null;doneView=fin}
   else S=newSession(fin?(fin.day+1)%PROGRAM.length:0);
   if(S){cur=firstOpen(0)||{e:0,s:0};initVals()}
+  askNext=!!(S&&S.start&&!firstOpen(0));
   render();
 }
 function seq(){ // the order sets are done in: supersets go round by round
@@ -694,7 +698,7 @@ function figInner(fig,t){
     `<circle class="hd" cx="${h[0].toFixed(1)}" cy="${h[1].toFixed(1)}" r="7.5"/>`+
     d.map(c=>`<circle class="pp" cx="${c[0].toFixed(1)}" cy="${c[1].toFixed(1)}" r="${c[2]}"/>`).join("");
 }
-const PHOTO={"chest_press":0,"lat_pulldown":1,"shoulder_press":2,"seated_row":3,"lateral_raise":4,"curl":5,"pushdown":6,"leg_press":7,"rdl":8,"leg_ext":9,"leg_curl":10,"calf_raise":11,"plank":12,"split_squat":13,"incline_press":14,"cs_row":15,"hip_thrust":16,"db_bench":17,"goblet_squat":18,"hammer_curl":19,"machine_shoulder_press":20,"machine_row":21,"db_rdl":22,"push_up":23,"face_pull":24,"crunch":25,"pec_fly":26,"dip":27,"close_grip_pulldown":28,"pull_up":29,"one_arm_row":30,"back_extension":31,"cable_lateral":32,"reverse_fly":33,"incline_curl":34,"cable_curl":35,"overhead_ext":36,"skull_crusher":37,"smith_squat":38,"reverse_lunge":39,"lying_leg_curl":40,"glute_bridge":41,"seated_calf_raise":42,"hanging_knee_raise":43,"side_plank":44,"pallof_press":45,"woodchop":46,"barbell_squat":47,"bw_squat":48,"db_squat":49,"bulgarian":50,"pistol_squat":51,"step_up":52,"pec_deck":53,"hack_squat":54,"incline_machine_press":55,"tbar_row":56,"reverse_cable_fly":57,"incline_reverse_fly":58,"rotary_torso":59,"decline_crunch":60,"bench_dip":61,"arm_curl_machine":62}; const PROWS=8;
+const PHOTO={"chest_press":0,"lat_pulldown":1,"shoulder_press":2,"seated_row":3,"lateral_raise":4,"curl":5,"pushdown":6,"leg_press":7,"rdl":8,"leg_ext":9,"leg_curl":10,"calf_raise":11,"plank":12,"split_squat":13,"incline_press":14,"cs_row":15,"hip_thrust":16,"db_bench":17,"goblet_squat":18,"hammer_curl":19,"machine_shoulder_press":20,"machine_row":21,"db_rdl":22,"push_up":23,"face_pull":24,"crunch":25,"pec_fly":26,"dip":27,"close_grip_pulldown":28,"pull_up":29,"one_arm_row":30,"back_extension":31,"cable_lateral":32,"reverse_fly":33,"incline_curl":34,"cable_curl":35,"overhead_ext":36,"skull_crusher":37,"smith_squat":38,"reverse_lunge":39,"lying_leg_curl":40,"glute_bridge":41,"seated_calf_raise":42,"hanging_knee_raise":43,"side_plank":44,"pallof_press":45,"woodchop":46,"barbell_squat":47,"bw_squat":48,"db_squat":49,"bulgarian":50,"pistol_squat":51,"step_up":52,"pec_deck":53,"hack_squat":54,"incline_machine_press":55,"tbar_row":56,"reverse_cable_fly":57,"incline_reverse_fly":58,"rotary_torso":59,"decline_crunch":60,"bench_dip":61,"arm_curl_machine":62,"smith_incline_press":63}; const PROWS=8;
 let PHOTOS=true; /* switched off if the photo files cannot be loaded, so the sketches take over */
 const hasPhoto=id=>PHOTOS&&PHOTO[id]!=null;
 const figSVG=(id,live)=>{
@@ -748,6 +752,14 @@ function render(){
   days.hidden=!fresh;
   if(fresh) days.innerHTML=PROGRAM.map((d,i)=>`<button type="button" data-day="${i}" aria-pressed="${i===S.day}">${d.name}</button>`).join("");
   if(!dayOf(S).ex.length){main.innerHTML=`<div class="donecard"><h2>No exercises yet</h2><p>Add some to this day in the Program tab.</p></div>`;setSync();return}
+  if(askNext&&(editMode||!S.start||firstOpen(0))) askNext=false;
+  if(askNext){
+    const ax=dayOf(S).ex, atags=tagsOf(ax);
+    main.innerHTML=`<div class="donecard ask"><h2>All sets logged</h2><p>Add another exercise, or finish the workout.</p>${statsHTML(S)}<button type="button" class="go" id="askAdd" style="width:100%">+ Add another exercise</button><button type="button" class="ghost" id="askFinish">Finish workout</button></div>
+      <div class="listh" style="margin-top:14px;margin-bottom:8px">Today <small>· tap a set to change it</small></div><div class="rows">`+
+      groupRows(ax,i=>{const p=ax[i], l2=S.log[p.id]||[];return `<div class="row rdone" data-row="${i}"><div class="mini">${figSVG(p.id,false)}</div><div class="body"><div class="nm"><span class="tg">${atags[i].tag}</span>${EX[p.id].name}</div><div class="chips">${chips({...EX[p.id],...p},l2,i)}</div></div></div>`})+`</div>`;
+    setSync(); lastFocus=null; return;
+  }
   const x=exOf(S,cur.e), lg=S.log[x.id]||[], t=target(x,cur.s);
   const dex=dayOf(S).ex, tags=tagsOf(dex), tg=tags[cur.e];
   let goal;
@@ -1004,6 +1016,7 @@ function logSet(){
     (S.log[x.id]||[]).forEach((o,i)=>{if(o&&i!==cur.s) best=Math.max(best,e1(o,x))});
     if(e1(v,x)>best+1e-6) v.pr=true;
   }
+  const prevSet=(S.log[x.id]||[])[cur.s]; if(prevSet&&prevSet.t) v.t=prevSet.t; else if(!editMode) v.t=Date.now();
   (S.log[x.id]=S.log[x.id]||[])[cur.s]=v;
   for(let i=0;i<S.log[x.id].length;i++) if(S.log[x.id][i]===undefined) S.log[x.id][i]=null;
   countPrs();
@@ -1011,7 +1024,7 @@ function logSet(){
   if(v.pr) burst(40);
   const wasEdit=editing, nxt=nextAfter(cur);
   if(editMode){ if(nxt&&!wasEdit) cur=nxt; initVals(); render(); return }
-  if(!nxt){finish();return}
+  if(!nxt){askNext=true; stopRest(); initVals(); render(); scrollTo({top:0,behavior:still?"auto":"smooth"}); burst(50); return}
   cur=nxt; initVals(); render();
   if(!wasEdit) startRest(x.rest);
 }
@@ -1025,16 +1038,15 @@ function swapSheet(){
   const has=(S.log[x.id]||[]).some(Boolean), noLog=p=>!(S.log[p.id]||[]).some(Boolean);
   const alts=Object.keys(EX).filter(k=>EX[k].grp===EX[orig].grp&&!used.includes(k));
   let body=`<div class="subh">Swap it for</div>`;
-  if(has) body+=`<p>You already logged sets for this one today. Delete them first if you want to swap it.</p>`;
-  else if(!alts.length) body+=`<p>There is no alternative for this one in the library yet.</p>`;
-  else body+=`<div class="opts">${alts.map(k=>`<button type="button" class="opt" data-swap="${k}"><span class="mini">${figSVG(k,false)}</span><span>${EX[k].name}</span></button>`).join("")}</div>`;
+  if(!alts.length) body+=`<p>There is no alternative for this one in the library yet.</p>`;
+  else body+=(has?`<p class="note">Your logged sets move to the exercise you pick.</p>`:"")+`<div class="opts">${alts.map(k=>`<button type="button" class="opt" data-swap="${k}"><span class="mini">${figSVG(k,false)}</span><span>${EX[k].name}</span></button>`).join("")}</div>`;
   body+=`<div class="subh">Superset</div>`;
   if(t.multi) body+=`<p>In a superset with ${t.grp.filter(i=>i!==cur.e).map(i=>EX[pl[i].id].name).join(" and ")}.</p><button type="button" class="ghost" id="ssBreak">Break this superset</button>`;
   else{const c=partnersFor(pl,cur.e,noLog);
     body+=c.length?`<div class="opts">${c.map(o=>`<button type="button" class="opt" data-pair="${o.i}"><span class="mini">${figSVG(pl[o.i].id,false)}</span><span>Pair with ${EX[pl[o.i].id].name}<small>${pairWhy(slot.id,pl[o.i].id)}</small></span></button>`).join("")}</div>`:`<p>Nothing left today pairs well with this one.</p>`}
   const done=(S.log[x.id]||[]).filter(Boolean).length;
-  const ts=`<div class="tsets"><span>Sets today<small>Program says ${((slot.orig?null:progDay(S).ex.find(q=>q.id===slot.id))||slot).sets}</small></span><button type="button" data-tsets="-1" aria-label="One set fewer"${slot.sets<=Math.max(1,done)?" disabled":""}>−</button><output>${slot.sets}</output><button type="button" data-tsets="1" aria-label="One set more"${slot.sets>=8?" disabled":""}>+</button></div>`;
-  $("#sheet").innerHTML=`<div class="mus">For today only</div><h3>${x.name}</h3>${ts}${body}${!has&&pl.length>1?`<button type="button" class="ghost" id="rmExtra" style="color:var(--accent)">Remove from today</button>`:""}<button type="button" class="ghost" id="sheetClose">Cancel</button>`;
+  const ts=`<div class="tsets"><span>${editMode?"Sets":"Sets today"}<small>Program says ${((slot.orig?null:progDay(S).ex.find(q=>q.id===slot.id))||slot).sets}</small></span><button type="button" data-tsets="-1" aria-label="One set fewer"${slot.sets<=Math.max(1,done)?" disabled":""}>−</button><output>${slot.sets}</output><button type="button" data-tsets="1" aria-label="One set more"${slot.sets>=8?" disabled":""}>+</button></div>`;
+  $("#sheet").innerHTML=`<div class="mus">${editMode?"This workout only":"For today only"}</div><h3>${x.name}</h3>${ts}${body}${!has&&pl.length>1?`<button type="button" class="ghost" id="rmExtra" style="color:var(--accent)">Remove from today</button>`:""}<button type="button" class="ghost" id="sheetClose">Cancel</button>`;
   $("#sheetVeil").hidden=false; $("#sheet").scrollTop=0;
 }
 function todaySets(d){
@@ -1044,14 +1056,20 @@ function todaySets(d){
   touched=true; if(S.start) save(S); initVals(); render(); swapSheet();
 }
 function doSwap(id){
-  const slot=baseOf(S)[cur.e], orig=slot.orig||slot.id;
+  const slot=baseOf(S)[cur.e], orig=slot.orig||slot.id, old=slot.id, moved=S.log[old];
+  if(moved&&moved.some(Boolean)&&!(S.log[id]||[]).some(Boolean)){ // the sets go with it; records are re-judged later
+    S.log[id]=moved; delete S.log[old]; moved.forEach(v=>{if(v) delete v.pr}); countPrs();
+  }
   slot.id=id; if(id===orig) delete slot.orig; else slot.orig=orig;
-  touched=true; cur.s=0; if(S.start) save(S); initVals(); render(); $("#sheetVeil").hidden=true;
+  const lg=S.log[id]||[]; let s0=0; while(s0<slot.sets-1&&lg[s0]) s0++;
+  touched=true; cur.s=s0; if(S.start) save(S); initVals(); render(); $("#sheetVeil").hidden=true;
 }
 function pairToday(i){cur.e=linkPair(baseOf(S),cur.e,i); touched=true; if(S.start) save(S); initVals(); render(); $("#sheetVeil").hidden=true}
 function breakToday(){unlink(baseOf(S),cur.e); touched=true; if(S.start) save(S); render(); $("#sheetVeil").hidden=true}
+function lastSetT(s){let m=0;Object.values(s.log||{}).forEach(a=>(a||[]).forEach(v=>{if(v&&v.t>m) m=v.t}));return m}
 function finish(){
-  stopRest(); S.end=Date.now(); save(S);
+  askNext=false; stopRest();
+  S.end=S.reopened?Math.max(S.reopened,lastSetT(S)):Date.now(); delete S.reopened; save(S);
   const s=S; header(s);
   $("#fin").innerHTML=`<svg class="buddy" viewBox="0 0 48 48" aria-hidden="true">${$("#buddy").innerHTML}</svg><h2>${dayOf(s).name} day, done!</h2><p>${s.prs?s.prs+" personal record"+(s.prs>1?"s":"")+". ":""}${doneSets(s)===totalSets(s)?"Every set logged.":doneSets(s)+" of "+totalSets(s)+" sets logged."}</p>${statsHTML(s)}<button type="button" class="go" id="finClose">Nice</button>`;
   $("#finVeil").hidden=false; burst(140); S=null; doneView=s; render();
@@ -1224,13 +1242,15 @@ document.addEventListener("click",e=>{
   const gr=t.closest("[data-grp]"); if(gr) return addSheet(+gr.dataset.grp);
   const ad=t.closest("[data-add]"); if(ad) return doAdd(ad.dataset.add);
   if(t.closest("#swap")&&S) return swapSheet();
+  if(t.closest("#askAdd")&&S){addCtx={mode:"today"};return addSheet()}
+  if(t.closest("#askFinish")&&S) return finish();
   const sw=t.closest("[data-swap]"); if(sw&&S) return doSwap(sw.dataset.swap);
   const j=t.closest("[data-jump]");
-  if(j&&S){const [a,b]=j.dataset.jump.split(":").map(Number); const lg=S.log[dayOf(S).ex[a].id]||[];
+  if(j&&S){askNext=false; const [a,b]=j.dataset.jump.split(":").map(Number); const lg=S.log[dayOf(S).ex[a].id]||[];
     cur=lg[b]?{e:a,s:b}:(()=>{for(let s=0;s<=b;s++) if(!lg[s]) return {e:a,s}; return {e:a,s:b}})();
     touched=true; initVals(); render(); scrollTo({top:0,behavior:still?"auto":"smooth"}); return}
   const row=t.closest("[data-row]");
-  if(row&&S){const a=+row.dataset.row, p=dayOf(S).ex[a], lg=S.log[p.id]||[]; let s=0; while(s<p.sets-1&&lg[s]) s++;
+  if(row&&S){askNext=false; const a=+row.dataset.row, p=dayOf(S).ex[a], lg=S.log[p.id]||[]; let s=0; while(s<p.sets-1&&lg[s]) s++;
     cur={e:a,s}; touched=true; initVals(); render(); scrollTo({top:0,behavior:still?"auto":"smooth"}); return}
   const d=t.closest("[data-day]"); if(d&&S&&!S.start){S=newSession(+d.dataset.day);cur={e:0,s:0};touched=true;initVals();render();return}
   if(t.closest("#info")&&S){infoSheet(exOf(S,cur.e).id);return}
@@ -1258,6 +1278,16 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden&&S&&S.star
   if(changed){progAt=Date.now(); try{localStorage.setItem(LSP,JSON.stringify({days:PROGRAM,updatedAt:progAt,rev:PROGRAM_REV}))}catch(e){}}
   try{localStorage.setItem(F,String(Date.now()))}catch(e){}
 })();
+/* no incline chest machine at Alex's gym: the Smith machine incline press takes its place, sets included */
+(function(){
+  const F="liftbuddy.mig.smithincline", A="incline_machine_press", B="smith_incline_press"; try{if(localStorage.getItem(F)) return}catch(e){return}
+  const sw=list=>{let n=0;(list||[]).forEach(q=>{if(q.id===A){q.id=B;n++} if(q.orig===A) q.orig=B});return n};
+  let changed=0; PROGRAM.forEach(d=>changed+=sw(d.ex));
+  sessions.forEach(s=>{let n=sw(s.plan); if(s.log&&s.log[A]&&!s.log[B]){s.log[B]=s.log[A];delete s.log[A];n++} if(n){s.updatedAt=Date.now()}});
+  try{localStorage.setItem(LS,JSON.stringify(sessions))}catch(e){}
+  if(changed){progAt=Date.now(); try{localStorage.setItem(LSP,JSON.stringify({days:PROGRAM,updatedAt:progAt,rev:PROGRAM_REV}))}catch(e){}}
+  try{localStorage.setItem(F,String(Date.now()))}catch(e){}
+})();
 boot();
 {const probe=new Image(); probe.onerror=()=>{PHOTOS=false; render(); if(view==="Lib") renderLib(); if(view==="Prog") renderProg()}; probe.src="img/thumbs.jpg"}
 </script>
@@ -1265,7 +1295,7 @@ boot();
 <input type="file" id="importFile" accept="application/json,.json" hidden>
 <script>
 /* ---------- standalone extras: backup, persistent storage, offline ---------- */
-const APP_VERSION="21 Nov 07:34";
+const APP_VERSION="23 Nov 15:41";
 (function(){
   const baseStats=renderStats;
   renderStats=function(){
