@@ -67,6 +67,16 @@ svg.buddy{overflow:visible}
 :root[data-skin="winter"] .focus,:root[data-skin="winter"] .donecard{position:relative}
 :root[data-skin="winter"] .focus::before,:root[data-skin="winter"] .donecard::before{content:"";position:absolute;left:14px;right:14px;top:-7px;height:16px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='16' viewBox='0 0 64 16'%3E%3Cpath d='M0 16V10C5 4 11 3 17 8C22 2 30 1 36 6C42 2 50 2 56 7C59 5 62 6 64 9V16Z' fill='white'/%3E%3C/svg%3E") repeat-x left top/64px 16px;filter:drop-shadow(0 1px 1px rgba(20,40,80,.12));pointer-events:none}
 .skins{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.setts{display:flex;flex-direction:column;gap:16px}
+.srow{display:flex;flex-direction:column;gap:7px}
+.srow>b{font-size:15px}
+.srow .note{margin:0}
+.own{position:fixed;inset:0;z-index:60;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:24px max(22px,env(safe-area-inset-right,0px)) 24px max(22px,env(safe-area-inset-left,0px))}
+.owncard{width:100%;max-width:360px;display:flex;flex-direction:column;gap:12px;text-align:center}
+.owncard .buddy{position:static;width:84px;height:84px;margin:0 auto 4px}
+.owncard h2{font-family:var(--display);font-size:28px;margin:0}
+.owncard p{margin:0 0 6px;color:var(--muted)}
+.owncard .go{width:100%}
 .skins button{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 6px;border-radius:16px;background:var(--soft);font-weight:800;font-size:13px;color:var(--muted)}
 .skins button[aria-pressed="true"]{background:var(--card);color:var(--ink);box-shadow:0 0 0 2px var(--accent)}
 .skins i{width:38px;height:26px;border-radius:9px;display:block}
@@ -602,7 +612,7 @@ Object.assign(EX,{
  rotary_torso:{name:"Rotary torso machine",mus:"Side core (obliques), abs",tip:"Sit with your chest against the upper pads, hold the handles, and put your knees between the lower pads. Set the start position to one side, then turn your lower body across under control and return slowly. Keep the weight light and the movement smooth. Do all reps, then set it up for the other side.",start:15,inc:5,grp:"core",p:["obliques"],s:["abs"],fig:EX.pallof_press.fig}
 });
 ["seated_row","wide_row","pushdown","face_pull","pec_fly","cable_lateral","cable_curl","overhead_ext","pallof_press","woodchop","reverse_cable_fly"].forEach(k=>{const x=EX[k]; x.stack="cable"; x.start=CABLE_STACK.reduce((a,v)=>Math.abs(v-x.start)<Math.abs(a-x.start)?v:a,CABLE_STACK[0])});
-["chest_press","lat_pulldown","close_grip_pulldown","machine_shoulder_press","machine_row","leg_press","leg_ext","leg_curl","lying_leg_curl","calf_raise","seated_calf_raise","pec_deck","reverse_fly","machine_lateral","incline_machine_press","hip_thrust_machine","rotary_torso","hack_squat","smith_squat"].forEach(k=>{const x=EX[k]; x.inc=5; x.start=Math.max(5,Math.round(x.start/5)*5)});
+const MACHINE_IDS=["chest_press","lat_pulldown","close_grip_pulldown","machine_shoulder_press","machine_row","leg_press","leg_ext","leg_curl","lying_leg_curl","calf_raise","seated_calf_raise","pec_deck","reverse_fly","machine_lateral","incline_machine_press","hip_thrust_machine","rotary_torso","hack_squat","smith_squat"]; MACHINE_IDS.forEach(k=>{const x=EX[k]; x.inc=5; x.start=Math.max(5,Math.round(x.start/5)*5)});
 Object.assign(EX,{
  side_rear_raise:{name:"Side-lying rear delt raise",mus:"Rear shoulders, upper back",tip:"Lie on your side on a flat bench with a light dumbbell in your top hand, your arm hanging across in front of your chest. Keep a slight bend in the elbow and raise the dumbbell up and back in an arc until your arm points at the ceiling, then lower slowly. Do all reps, then switch sides.",start:3,inc:1,grp:"rear",p:["delts"],s:["traps"],
   fig:{f:BENCH,a:{h:[35,57],l:[[[44,61],[66,61]],[[44,61],[52,66],[60,64]],[[66,61],[80,62],[80,88]]],d:[[60,64,3.6]]},b:{h:[35,57],l:[[[44,61],[66,61]],[[44,61],[46,46],[48,31]],[[66,61],[80,62],[80,88]]],d:[[48,31,3.6]]}}},
@@ -710,9 +720,18 @@ const DEFAULT_PROGRAM=[
 const clone=o=>JSON.parse(JSON.stringify(o));
 const LSP="liftbuddy.program.v1";
 const cleanDays=d=>(Array.isArray(d)?d:[]).filter(x=>x&&Array.isArray(x.ex)).map(x=>({name:String(x.name||"Day").slice(0,24),ex:x.ex.filter(e=>e&&EX[e.id])}));
+/* whose copy this is: "alex" or "friend". A phone that already has Lift Buddy data is Alex's; a fresh one asks on first launch */
+const LSO="liftbuddy.owner", LSU="liftbuddy.progupdates";
+let OWNER=null;
+try{OWNER=localStorage.getItem(LSO); if(!OWNER&&(localStorage.getItem(LSP)||localStorage.getItem("liftbuddy.sessions.v1"))){OWNER="alex";localStorage.setItem(LSO,OWNER)}}catch(e){}
+/* "Program changes in updates": on = changes made for Alex's program reach this saved program; off = they never do */
+function progUpdates(){let v=null; try{v=localStorage.getItem(LSU)}catch(e){} return v||(OWNER==="friend"?"off":"on")}
+/* every one-time change to a saved program goes through this: with updates off it is marked done and skipped for good */
+function migSkip(F){if(progUpdates()!=="off") return false; try{localStorage.setItem(F,"skipped")}catch(e){} return true}
 let PROGRAM=clone(DEFAULT_PROGRAM), progAt=0;
 try{const sp=JSON.parse(localStorage.getItem(LSP)||"null");
   if(sp&&sp.rev===PROGRAM_REV&&cleanDays(sp.days).length){PROGRAM=cleanDays(sp.days);progAt=sp.updatedAt||0}
+  else if(sp&&progUpdates()==="off"&&cleanDays(sp.days).length){PROGRAM=cleanDays(sp.days);progAt=sp.updatedAt||0;localStorage.setItem(LSP,JSON.stringify({days:PROGRAM,updatedAt:progAt,rev:PROGRAM_REV}))} /* updates off: a new program version never replaces this one */
   else if(sp){progAt=Date.now();localStorage.setItem(LSP,JSON.stringify({days:PROGRAM,updatedAt:progAt,rev:PROGRAM_REV}))} /* an older saved program is replaced by the new one */
 }catch(e){}
 
@@ -768,12 +787,19 @@ const fmtW=w=>(Math.round(w*100)/100).toString();
 /* half kilos read as a little ½ instead of ".5", so 12.5 never needs more room than 12 */
 const fmtH=w=>{const r=Math.round(w*100)/100, i=Math.trunc(r); return Math.abs(r-i-.5)<1e-9?(i?i:"")+"½":String(r)};
 const fmtSet=(x,v)=>x.timed?v.r+"s":fmtH(v.w)+"×"+v.r;
-const stackOf=x=>x.stack==="cable"?CABLE_STACK:Array.isArray(x.stack)?x.stack:null;
+/* gym settings: Alex's gym by default; "My gym" sets its own steps for machines/plates (anything that moves in 5s at Alex's) and cables */
+const LSG="liftbuddy.gym";
+let GYM={own:false,mach:5,cable:"plates"};
+try{const g=JSON.parse(localStorage.getItem(LSG)||"null"); if(g) GYM=Object.assign(GYM,g)}catch(e){}
+function saveGym(){try{localStorage.setItem(LSG,JSON.stringify(GYM))}catch(e){}}
+const stackOf=x=>GYM.own?(x.stack==="cable"&&GYM.cable==="plates"?CABLE_STACK:null):x.stack==="cable"?CABLE_STACK:Array.isArray(x.stack)?x.stack:null;
+const ownStep=x=>!GYM.own?0:x.stack==="cable"?(GYM.cable==="plates"?0:+GYM.cable):(x.inc===5||Array.isArray(x.stack))?+GYM.mach:0;
+const gridStep=(w,st,dir)=>{const k=w/st; return Math.max(0,Math.round((dir>0?Math.floor(k+1e-6)+1:Math.ceil(k-1e-6)-1)*st*100)/100)};
 function stackStep(st,w,dir){
   if(dir>0){const v=st.find(v=>v>w+.01); return v!=null?v:Math.round(w+(st[st.length-1]-st[st.length-2]))}
   const below=st.filter(v=>v<w-.01); return below.length?below[below.length-1]:0;
 }
-const nextW=(x,w,dir)=>stackOf(x)?stackStep(stackOf(x),w,dir):Math.max(0,Math.round((w+dir*x.inc)*100)/100);
+const nextW=(x,w,dir)=>ownStep(x)?gridStep(w,ownStep(x),dir):stackOf(x)?stackStep(stackOf(x),w,dir):Math.max(0,Math.round((w+dir*x.inc)*100)/100);
 const e1=(v,x)=>x.timed||!v.w?v.r:v.w*(1+v.r/30);
 
 function newSession(day){day=Math.min(day,PROGRAM.length-1);return {id:null,day,pname:PROGRAM[day].name,plan:clone(PROGRAM[day].ex),start:null,end:null,log:{},prs:0,updatedAt:0}}
@@ -1025,7 +1051,7 @@ function muscleSets(list){ // hard sets per muscle; helping muscles count half
 }
 function renderStats(){
   const done=sessions.filter(s=>s.start).sort((a,b)=>b.start-a.start), el=$("#vStats");
-  if(!done.length){el.innerHTML=`<h1 class="vh">Progress</h1><div class="donecard"><h2>Nothing to show yet</h2><p>After your first workout you will see your week, the muscles you trained, your records and a trend for every lift here.</p></div><div class="pg view" style="gap:14px;margin-top:14px">${skinSection()}</div>`;return}
+  if(!done.length){el.innerHTML=`<h1 class="vh">Progress</h1><div class="donecard"><h2>Nothing to show yet</h2><p>After your first workout you will see your week, the muscles you trained, your records and a trend for every lift here.</p></div><div class="pg view" style="gap:14px;margin-top:14px">${shareSection()}${skinSection()}</div>`;return}
   const now=Date.now(), wk0=monday(now), GOAL=3;
   const inWeek=w=>done.filter(s=>s.start>=w&&s.start<w+WEEK);
   const thisWeek=inWeek(wk0).length;
@@ -1062,7 +1088,7 @@ function renderStats(){
     return `<button type="button" class="row" data-stat="${o.id}"><span class="body"><span class="nm">${EX[o.id].name}</span><small>Best set last time: ${fmtLong(EX[o.id],l.best)}</small></span>${sparkSVG(o.se.map(q=>q.v),96,34)}<span class="delta${c>0?" up":c<0?" down":""}">${c==null?"new":(c>0?"+":"")+c+"%"}</span></button>`}).join("")+`</div></details></section>`;
   /* 7. since the start */
   const tot=done.reduce((a,s)=>a+volume(s),0), hrs=done.filter(s=>s.end).reduce((a,s)=>a+(s.end-s.start),0)/36e5;
-  h+=`<section class="focus"><h2 class="sm">Since you started <small>${dstr(done[done.length-1].start)}</small></h2><div class="stats"><div><b>${done.length}</b><span>workouts</span></div><div><b>${tot>=10000?(tot/1000).toFixed(1)+"t":tot.toLocaleString()}</b><span>${tot>=10000?"lifted":"kg lifted"}</span></div><div><b>${hrs<10?hrs.toFixed(1):Math.round(hrs)}</b><span>hours</span></div></div></section>${skinSection()}</div>`;
+  h+=`<section class="focus"><h2 class="sm">Since you started <small>${dstr(done[done.length-1].start)}</small></h2><div class="stats"><div><b>${done.length}</b><span>workouts</span></div><div><b>${tot>=10000?(tot/1000).toFixed(1)+"t":tot.toLocaleString()}</b><span>${tot>=10000?"lifted":"kg lifted"}</span></div><div><b>${hrs<10?hrs.toFixed(1):Math.round(hrs)}</b><span>hours</span></div></div></section>${shareSection()}${skinSection()}</div>`;
   el.innerHTML=h;
 }
 function statSheet(id){
@@ -1347,6 +1373,31 @@ function applySkin(){
   if(!want&&snowOn){snowOn=false; sctx.clearRect(0,0,innerWidth,innerHeight)}
 }
 addEventListener("resize",()=>{if(snowOn) sizeSnow()});
+function shareSection(){
+  const pu=progUpdates(), g=GYM;
+  const seg=(attr,label,opts,cur)=>`<div class="sstog" role="group" aria-label="${label}">${opts.map(o=>`<button type="button" ${attr}="${o[0]}" aria-pressed="${String(cur)===String(o[0])}">${o[1]}</button>`).join("")}</div>`;
+  return `<section class="focus setts"><h2 class="sm">Settings <small>${OWNER==="friend"?"your own copy":"Alex's copy"}</small></h2>
+  <div class="srow"><b>Program changes in updates</b>${seg("data-pu","Program changes in updates",[["on","On"],["off","Off"]],pu)}<p class="note">${pu==="on"?"When an update changes Alex's program, your saved program changes too.":"Updates still bring new features, fixes and exercises. Your program stays exactly as you set it."}</p></div>
+  <div class="srow"><b>Gym</b>${seg("data-gym","Gym",[["alex","Alex's gym"],["own","My gym"]],g.own?"own":"alex")}<p class="note">${g.own?"The + and − buttons use the steps below.":"The + and − buttons follow Alex's gym: 5 kg machine steps and cable stacks in 10 lb plates."}</p></div>
+  ${g.own?`<div class="srow"><b>Machines and plates</b>${seg("data-mach","Machine step",[[2.5,"2.5 kg"],[5,"5 kg"]],g.mach)}</div><div class="srow"><b>Cable stacks</b>${seg("data-cab","Cable step",[["plates","10 lb plates"],[2.5,"2.5 kg"],[5,"5 kg"]],g.cable)}</div>`:""}
+  </section>`;
+}
+function ownerAsk(){
+  if(OWNER||$("#ownerAsk")) return;
+  const d=document.createElement("div"); d.id="ownerAsk"; d.className="own"; d.setAttribute("role","dialog"); d.setAttribute("aria-label","Welcome");
+  d.innerHTML=`<div class="owncard"><svg class="buddy hop" viewBox="0 0 48 48" aria-hidden="true">${$("#buddy").innerHTML}</svg><h2>Welcome to Lift Buddy</h2><p>You start with Alex's program. Change anything you like: it's yours, and his updates won't touch it.</p><button type="button" class="go" data-owner="friend">Let's go</button><button type="button" class="linkbtn" data-owner="alex">This is Alex's phone</button></div>`;
+  document.body.appendChild(d);
+}
+document.addEventListener("click",e=>{
+  const b=e.target.closest("[data-owner],[data-pu],[data-gym],[data-mach],[data-cab]"); if(!b) return;
+  const set=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+  if(b.dataset.owner){OWNER=b.dataset.owner; set(LSO,OWNER); set(LSU,OWNER==="friend"?"off":"on"); const d=$("#ownerAsk"); if(d) d.remove(); burst(40); render(); return}
+  if(b.dataset.pu) set(LSU,b.dataset.pu);
+  if(b.dataset.gym){GYM.own=b.dataset.gym==="own"; saveGym()}
+  if(b.dataset.mach){GYM.mach=+b.dataset.mach; saveGym()}
+  if(b.dataset.cab){GYM.cable=b.dataset.cab==="plates"?"plates":+b.dataset.cab; saveGym()}
+  if(view==="Stats") renderStats();
+});
 function skinSection(){
   const sp=skinPref(), sw=[["auto","Auto","Winter in Dec","linear-gradient(135deg,#F04A3A 0 50%,#C62838 50%)"],["classic","Classic","Coral","linear-gradient(135deg,#F04A3A,#FFC53D)"],["winter","Winter","Snow and Santa","linear-gradient(135deg,#C62838,#1E875A 70%,#E3B140)"]];
   return `<section class="focus"><h2 class="sm">Theme <small>${skinNow()==="winter"?"winter is on":"classic is on"}</small></h2><div class="skins" role="group" aria-label="Theme">${sw.map(o=>`<button type="button" data-skin-set="${o[0]}" aria-pressed="${sp===o[0]}"><i style="background:${o[3]}"></i>${o[1]}<small>${o[2]}</small></button>`).join("")}</div></section>`;
@@ -1516,7 +1567,7 @@ document.addEventListener("input",e=>{if(e.target.id==="exNote") setNote(e.targe
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&S&&S.start) wake()});
 /* Alex's gym has a lying leg curl, not a seated one: move the program and past sets over once */
 (function(){
-  const F="liftbuddy.mig.lyingcurl"; try{if(localStorage.getItem(F)) return}catch(e){return}
+  const F="liftbuddy.mig.lyingcurl"; try{if(localStorage.getItem(F)) return}catch(e){return} if(migSkip(F)) return;
   const sw=list=>{let n=0;(list||[]).forEach(q=>{if(q.id==="leg_curl"){q.id="lying_leg_curl";n++} if(q.orig==="leg_curl") q.orig="lying_leg_curl"});return n};
   let changed=0; PROGRAM.forEach(d=>changed+=sw(d.ex));
   sessions.forEach(s=>{let n=sw(s.plan); if(s.log&&s.log.leg_curl&&!s.log.lying_leg_curl){s.log.lying_leg_curl=s.log.leg_curl;delete s.log.leg_curl;n++} if(n){s.updatedAt=Date.now()}});
@@ -1526,7 +1577,7 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden&&S&&S.star
 })();
 /* no incline chest machine at Alex's gym: the Smith machine incline press takes its place, sets included */
 (function(){
-  const F="liftbuddy.mig.smithincline", A="incline_machine_press", B="smith_incline_press"; try{if(localStorage.getItem(F)) return}catch(e){return}
+  const F="liftbuddy.mig.smithincline", A="incline_machine_press", B="smith_incline_press"; try{if(localStorage.getItem(F)) return}catch(e){return} if(migSkip(F)) return;
   const sw=list=>{let n=0;(list||[]).forEach(q=>{if(q.id===A){q.id=B;n++} if(q.orig===A) q.orig=B});return n};
   let changed=0; PROGRAM.forEach(d=>changed+=sw(d.ex));
   sessions.forEach(s=>{let n=sw(s.plan); if(s.log&&s.log[A]&&!s.log[B]){s.log[B]=s.log[A];delete s.log[A];n++} if(n){s.updatedAt=Date.now()}});
@@ -1536,34 +1587,35 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden&&S&&S.star
 })();
 /* the revised lower day replaces the saved one, once; the other days keep any edits */
 (function(){
-  const F="liftbuddy.mig.lower2"; try{if(localStorage.getItem(F)) return}catch(e){return}
+  const F="liftbuddy.mig.lower2"; try{if(localStorage.getItem(F)) return}catch(e){return} if(migSkip(F)) return;
   const i=PROGRAM.findIndex(d=>/^lower/i.test(d.name)); const k=i<0?1:i;
   if(PROGRAM[k]){PROGRAM[k].ex=LOWER_V2(); progAt=Date.now(); try{localStorage.setItem(LSP,JSON.stringify({days:PROGRAM,updatedAt:progAt,rev:PROGRAM_REV}))}catch(e){}}
   try{localStorage.setItem(F,String(Date.now()))}catch(e){}
 })();
 /* split any saved superset that pairs a rear-delt exercise with the chest press or pec deck, once */
 (function(){
-  const F="liftbuddy.mig.place1"; try{if(localStorage.getItem(F)) return}catch(e){return}
+  const F="liftbuddy.mig.place1"; try{if(localStorage.getItem(F)) return}catch(e){return} if(migSkip(F)) return;
   let n=0; PROGRAM.forEach(d=>{const t=tagsOf(d.ex); d.ex.forEach((p,i)=>{if(!t[i].multi||t[i].grp[0]!==i) return; const ids=t[i].grp.map(j=>d.ex[j].id); if(ids.some(a=>ids.some(b=>a!==b&&!placeOK(a,b)))){unlink(d.ex,i);n++}})});
   if(n){progAt=Date.now(); try{localStorage.setItem(LSP,JSON.stringify({days:PROGRAM,updatedAt:progAt,rev:PROGRAM_REV}))}catch(e){}}
   try{localStorage.setItem(F,String(n))}catch(e){}
 })();
 /* split any saved superset that holds an exercise done one side at a time, once */
 (function(){
-  const F="liftbuddy.mig.uni1"; try{if(localStorage.getItem(F)) return}catch(e){return}
+  const F="liftbuddy.mig.uni1"; try{if(localStorage.getItem(F)) return}catch(e){return} if(migSkip(F)) return;
   let n=0; PROGRAM.forEach(d=>{const t=tagsOf(d.ex); d.ex.forEach((p,i)=>{if(!t[i].multi||t[i].grp[0]!==i) return; if(t[i].grp.some(j=>EX[d.ex[j].id]&&EX[d.ex[j].id].uni)){unlink(d.ex,i);n++}})});
   if(n){progAt=Date.now(); try{localStorage.setItem(LSP,JSON.stringify({days:PROGRAM,updatedAt:progAt,rev:PROGRAM_REV}))}catch(e){}}
   try{localStorage.setItem(F,String(n))}catch(e){}
 })();
 applySkin();
 boot();
+ownerAsk();
 {const probe=new Image(); probe.onerror=()=>{PHOTOS=false; render(); if(view==="Lib") renderLib(); if(view==="Prog") renderProg()}; probe.src="img/thumbs.jpg"}
 </script>
 
 <input type="file" id="importFile" accept="application/json,.json" hidden>
 <script>
 /* ---------- standalone extras: backup, persistent storage, offline ---------- */
-const APP_VERSION="16 Dec 15:22";
+const APP_VERSION="16 Dec 16:35";
 (function(){
   const baseStats=renderStats;
   renderStats=function(){
